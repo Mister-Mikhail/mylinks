@@ -1,7 +1,0 @@
-{
-  "sweb_ssh_key_len": 0,
-  "sweb_known_hosts_len": 0,
-  "tcp22": "open",
-  "ssh": "no key secret in this repo",
-  "error": null
-}

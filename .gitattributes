@@ -1,0 +1,4 @@
+dp/scripts/*.sh text eol=lf
+dp/*.js text eol=lf
+dp/*.css text eol=lf
+dp/*.html text eol=lf

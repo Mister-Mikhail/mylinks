@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Выгружает prototype из dp/ в подкаталог dp/ на хостинге Beget.
+# Ничего вне каталога dp/ не трогает: остальные сайты на аккаунте остаются как есть.
+set -euo pipefail
+
+HOST="${BEGET_FTP_HOST:-}"
+USER_NAME="${BEGET_FTP_USER:-}"
+PASS="${BEGET_FTP_PASSWORD:-}"
+BASE_DIR="${BEGET_FTP_DIR:-}"
+DP_URL="${DP_URL:-https://dp.mylinks.bar/}"
+
+if [ -z "$HOST" ] || [ -z "$USER_NAME" ] || [ -z "$PASS" ]; then
+  echo "Secrets BEGET_FTP_HOST / BEGET_FTP_USER / BEGET_FTP_PASSWORD are not set"; exit 1
+fi
+if [ -z "$BASE_DIR" ]; then
+  echo "BEGET_FTP_DIR must point at the mylinks.bar document root (например mylinks.bar/public_html)"; exit 1
+fi
+
+HOST="$(echo "$HOST" | sed -E 's#^[a-z]+://##; s#/.*$##; s/[[:space:]]//g')"
+TARGET="${BASE_DIR%/}/dp"
+
+echo "FTP host: $HOST"
+echo "Remote target: $TARGET  (внутри него будет только содержимое dp/)"
+
+sudo apt-get install -y -qq lftp > /dev/null
+
+ftp() { # ftp <tls yes|no> <commands...>
+  local tls="$1"; shift
+  timeout "${FTP_TIMEOUT:-180}" lftp -u "$USER_NAME","$PASS" "$HOST" -e "
+    set ftp:ssl-allow $tls
+    set ssl:verify-certificate no
+    set ssl:priority NORMAL:-VERS-TLS1.3
+    set ftp:passive-mode on
+    set net:timeout 15
+    set net:max-retries 5
+    set net:reconnect-interval-base 5
+    set net:persist-retries 0
+    set cmd:fail-exit yes
+    $*
+    bye"
+}
+
+TLS=""
+for mode in yes no; do
+  if listing=$(FTP_TIMEOUT=60 ftp "$mode" "cls -1 ${BASE_DIR%/}" 2>&1); then TLS="$mode"; break; fi
+done
+[ -n "$TLS" ] || { echo "Cannot log in to FTP"; exit 1; }
+echo "Logged in (TLS=$TLS). Содержимое корня сайта (не меняем его):"
+echo "$listing" | head -n 20
+
+# Страховка: каталог dp/ мог остаться от ручных загрузок — показываем, что там.
+FTP_TIMEOUT=60 ftp "$TLS" "cls -1 ${TARGET}" 2>/dev/null | head -n 10 || echo "(каталог dp/ ещё не создан — создастся при загрузке)"
+
+echo "== Upload (только ${TARGET})"
+FTP_TIMEOUT=900 ftp "$TLS" "
+  mkdir -p -f ${TARGET};
+  mirror -R --parallel=2 --no-perms --verbose=1 \
+    --exclude-glob README.md --exclude-glob DEPLOY.md --exclude-glob scripts \
+    ./dp/ ${TARGET}/"
+
+echo "== Проверка"
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$DP_URL" || true)
+echo "$DP_URL -> $code"
+if [ "$code" != "200" ]; then
+  echo "Сайт пока не отвечает 200. Проверьте поддомен dp.mylinks.bar в панели Beget и DNS."
+fi
+if curl -fsS --max-time 20 "$DP_URL" | grep -q 'mylinks.bar'; then
+  echo "Deploy OK"
+else
+  echo "Файлы загружены, но страница не отдала ожидаемую разметку"; exit 1
+fi

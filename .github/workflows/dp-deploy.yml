@@ -1,0 +1,33 @@
+name: Deploy dp prototype
+
+# Отдельная ветка — отдельный деплой. main и его workflow не затрагиваются:
+# выгружается только содержимое dp/ в подкаталог dp/ на хостинге.
+on:
+  push:
+    branches: [dp-prototype]
+    paths:
+      - 'dp/**'
+      - '.github/workflows/dp-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dp-deploy
+  cancel-in-progress: true
+
+jobs:
+  ship:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload dp/ to Beget
+        env:
+          BEGET_FTP_HOST: ${{ secrets.BEGET_FTP_HOST }}
+          BEGET_FTP_USER: ${{ secrets.BEGET_FTP_USER }}
+          BEGET_FTP_PASSWORD: ${{ secrets.BEGET_FTP_PASSWORD }}
+          BEGET_FTP_DIR: ${{ secrets.BEGET_FTP_DIR }}
+          DP_URL: https://dp.mylinks.bar/
+        run: bash dp/scripts/deploy-dp.sh

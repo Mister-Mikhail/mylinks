@@ -1,0 +1,89 @@
+name: dp probe (диагностика FTP без раскрытия секретов)
+
+# Ничего не публикует: проверяет доступность FTP из секретов и пишет
+# отчёт в файл на ветке, чтобы его можно было прочитать без логов.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dp-prototype]
+    paths: ['.github/workflows/dp-probe.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Probe FTP
+        env:
+          BEGET_FTP_HOST: ${{ secrets.BEGET_FTP_HOST }}
+          BEGET_FTP_USER: ${{ secrets.BEGET_FTP_USER }}
+          BEGET_FTP_PASSWORD: ${{ secrets.BEGET_FTP_PASSWORD }}
+          BEGET_FTP_DIR: ${{ secrets.BEGET_FTP_DIR }}
+        run: |
+          python3 - <<'PY'
+          import os, socket, ssl, ftplib, json
+
+          host = os.environ.get("BEGET_FTP_HOST", "").strip()
+          user = os.environ.get("BEGET_FTP_USER", "").strip()
+          pwd = os.environ.get("BEGET_FTP_PASSWORD", "")
+          base = os.environ.get("BEGET_FTP_DIR", "").strip()
+          host_clean = host.removeprefix("ftp://").removeprefix("ftps://").split("/")[0]
+
+          out = {
+              "secret_present": bool(host and user and pwd),
+              "host_len": len(host), "user_len": len(user), "pass_len": len(pwd),
+              "base_dir": base,
+              "host_has_scheme": host.startswith(("ftp://", "ftps://")),
+              "host_looks_like": ".".join(host_clean.split(".")[-2:]) if host_clean else "",
+              "tcp21": None, "auth": None, "prot": None,
+              "root": [], "cwd": None, "error": None,
+          }
+
+          try:
+              with socket.create_connection((host_clean, 21), timeout=12):
+                  out["tcp21"] = "open"
+          except Exception as e:
+              out["tcp21"] = f"{type(e).__name__}: {e}"
+              path = "dp/probe-result.json"
+              open(path, "w").write(json.dumps(out, ensure_ascii=False, indent=2))
+              raise SystemExit(0)
+
+          ftp = None
+          try:
+              ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=15)
+              ftp.connect(host_clean, 21)
+              ftp.auth()
+              out["auth"] = "tls-started"
+              ftp.login(user, pwd)
+              ftp.prot_p()
+              out["prot"] = "private"
+              out["root"] = sorted(ftp.nlst())[:25]
+              if base:
+                  try:
+                      ftp.cwd(base)
+                      out["cwd"] = "ok"
+                  except Exception as e:
+                      out["cwd"] = f"{type(e).__name__}: {e}"
+          except Exception as e:
+              out["error"] = f"{type(e).__name__}: {e}"
+          finally:
+              try:
+                  if ftp: ftp.quit()
+              except Exception:
+                  pass
+
+          open("dp/probe-result.json", "w").write(json.dumps(out, ensure_ascii=False, indent=2))
+          PY
+      - name: Commit result
+        run: |
+          git config user.name "dp probe"
+          git config user.email "dp-probe@users.noreply.github.com"
+          git add dp/probe-result.json
+          git commit -m "dp: результат диагностики FTP" || echo "ничего не изменилось"
+          git push

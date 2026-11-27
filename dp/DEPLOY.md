@@ -1,119 +1,72 @@
-# dp.mylinks.bar — деплой
+# dp.mylinks.bar — деплой прототипа
 
-Сайт полностью статический: `index.html`, `styles.css`, `app.js`, `icons/`, `fonts/`,
-`icons-manifest.js`. Сборки нет, бэкенда нет, внешних запросов нет.
+Сайт статический: `index.html`, `styles.css`, `app.js`, `icons/`, `fonts/`,
+`icons-manifest.js`. Ни сборки, ни бэкенда, ни внешних запросов.
 
-## Что нужно от домена
+## Что уже готово
 
-Домен `mylinks.bar` живёт на NS `ns1.spaceweb.ru … ns4.spaceweb.pro`, `www` указывает
-на `77.222.53.114`. Поддомен настраивается в панели SpaceWeb: раздел DNS → добавить
-запись.
+- A-запись `dp` → `77.222.53.114` добавлена в DNS (SpaceWeb).
+- Ветка `dp-prototype` в репозитории `Mister-Mikhail/mylinks`:
+  - `dp/` — сам прототип;
+  - `.github/workflows/dp-deploy.yml` — деплой только с этой ветки;
+  - `dp/scripts/deploy-dp.sh` — выгрузка по FTP.
 
-## Вариант A — GitHub Pages (проще всего, сервер не трогаем)
+## Шаг 1. Поддомен в панели Beget
 
-1. Создать репозиторий `dp-mylinks` (public) и залить туда папку `dp-mylinks`.
-2. В репозитории: Settings → Pages → Source: `Deploy from a branch`, ветка `main`,
-   папка `/ (root)`. Получится `https://<user>.github.io/dp-mylinks/`.
-3. В корне репозитория положить файл `CNAME` с одной строкой:
-   ```
-   dp.mylinks.bar
-   ```
-4. В DNS SpaceWeb добавить запись:
-   ```
-   Тип: CNAME   Имя: dp   Значение: <user>.github.io.
-   ```
-5. Подождать 5–30 минут. Pages сам выпустит сертификат (Enforce HTTPS включить в
-   настройках Pages).
+1. Панель Beget → **Домены** → `mylinks.bar` → **Поддомены** → добавить `dp`.
+2. Документ-рут: каталог `dp` внутри корня основного сайта,
+   то есть `<корень mylinks.bar>/dp`. Если панель создаёт для поддомена
+   отдельную папку — укажите путь вручную именно на `…/dp`, чтобы файлы
+   прототипа лежали в одном месте с деплоем.
+3. Включить **SSL** (Let's Encrypt) для `dp.mylinks.bar`.
 
-Плюс: ничего не ставить на сервер. Минус: `github.io` из РФ иногда медленный,
-и это внешняя зависимость.
+Первый деплой создаст каталог `dp/` сам, так что если панель требует
+существующий путь — сначала запустите workflow, потом укажите поддомен.
 
-## Вариант B — свой сервер + Caddy (надёжнее для РФ)
+## Шаг 2. Первый деплой
 
-На том же сервере, где живёт `mylinks.bar`:
-
-```caddy
-dp.mylinks.bar {
-	root * /var/www/dp.mylinks.bar
-	file_server
-	encode gzip zstd
-
-	header {
-		Cache-Control "public, max-age=300"
-		X-Content-Type-Options "nosniff"
-	}
-}
-```
-
-Проверить конфиг и перезагрузить:
+GitHub → Actions → **Deploy dp prototype** → Run workflow (ветка `dp-prototype`).
+Или просто пуш в ветку:
 
 ```bash
-caddy validate --config /etc/caddy/Caddyfile
-systemctl reload caddy
+git push origin dp-prototype
 ```
 
-DNS в SpaceWeb:
+Секреты используются те же, что у основного деплоя:
+`BEGET_FTP_HOST`, `BEGET_FTP_USER`, `BEGET_FTP_PASSWORD`,
+опционально `BEGET_FTP_DIR`. Если `BEGET_FTP_DIR` пуст, скрипт определит
+корень сайта сам (как `scripts/deploy.sh` в основном проекте).
 
-```
-Тип: A   Имя: dp   Значение: 77.222.53.114
-```
+## Почему остальные сайты не пострадают
 
-Caddy сам получит сертификат по HTTP-01, если 80-й порт открыт.
+- Деплой пишет **только** в `<корень mylinks.bar>/dp/` и не выходит за него.
+- `mirror` вызывается без `--delete` по другим каталогам: чужие файлы не удаляются.
+- Корень FTP скрипт только читает (`cls -1`), чтобы определить путь, и печатает
+  первые 40 строк в лог — это удобно проверить глазами.
+- Основной пайплайн (`deploy.yml`, ветка `main`) не изменён и не запускается
+  на этой ветке.
+- Если что-то пойдёт не так, файлы прототипа лежат в отдельном каталоге:
+  достаточно удалить `dp/` на хостинге.
 
-## Автоматическая выгрузка
-
-### B1. GitHub Actions → SSH на сервер (рекомендую для варианта B)
-
-`.github/workflows/deploy.yml` в репозитории:
-
-```yaml
-name: deploy
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: rsync to server
-        uses: burnett01/rsync-deployments@7.0.1
-        with:
-          switches: -avzr --delete --exclude .git --exclude .github
-          path: ./
-          remote_path: /var/www/dp.mylinks.bar/
-          remote_host: ${{ secrets.DEPLOY_HOST }}
-          remote_user: ${{ secrets.DEPLOY_USER }}
-          remote_key: ${{ secrets.DEPLOY_SSH_KEY }}
-```
-
-Секреты в Settings → Secrets and variables → Actions:
-`DEPLOY_HOST` (IP сервера), `DEPLOY_USER` (например `root` или `deploy`),
-`DEPLOY_SSH_KEY` (приватный ключ, публичная часть — в `~/.ssh/authorized_keys`).
-
-### B2. Или простой git pull по вебхуку
-
-На сервере один раз:
+## Проверка после деплоя
 
 ```bash
-cd /var/www && git clone git@github.com:<user>/dp-mylinks.git
+curl -I https://dp.mylinks.bar/
+curl -s https://dp.mylinks.bar/ | grep -o 'dp.mylinks.bar[^<]*'
 ```
 
-и обновление — `git -C /var/www/dp-mylinks pull` (вручную или по cron).
+Скрипт сам проверяет, что `https://dp.mylinks.bar/` отвечает 200 и содержит
+ожидаемую разметку.
 
 ## Локальная проверка
 
 ```bash
-node _tools/serve.mjs dp-mylinks 5173
+node _tools/serve.mjs dp 5173
 # http://127.0.0.1:5173
 ```
 
-## Чек-лист перед публикацией
+## Резервный вариант — GitHub Pages
 
-- [ ] `dp` резолвится в нужный адрес (`nslookup dp.mylinks.bar`)
-- [ ] HTTPS открывается без предупреждений
-- [ ] `index.html` отдаёт 200 без редиректа на `www`
-- [ ] иконки и шрифты грузятся с того же домена (в DevTools нет запросов на googleapis)
-- [ ] мобильная ширина 390 px: нет горизонтального скролла
+Если поддомен на Beget окажется неудобным: Settings → Pages → Deploy from a
+branch, папка `/dp`, файл `dp/CNAME` со строкой `dp.mylinks.bar`, в DNS вместо
+A-записи — CNAME `dp` → `<user>.github.io.`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Выгружает prototype из dp/ в подкаталог dp/ на хостинге Beget.
-# Ничего вне каталога dp/ не трогает: остальные сайты на аккаунте остаются как есть.
+# Выгружает прототип из dp/ в подкаталог dp/ на хостинге Beget.
+# Вне каталога dp/ ничего не меняет: остальные сайты на аккаунте остаются как есть.
 set -euo pipefail
 
 HOST="${BEGET_FTP_HOST:-}"
@@ -12,15 +12,9 @@ DP_URL="${DP_URL:-https://dp.mylinks.bar/}"
 if [ -z "$HOST" ] || [ -z "$USER_NAME" ] || [ -z "$PASS" ]; then
   echo "Secrets BEGET_FTP_HOST / BEGET_FTP_USER / BEGET_FTP_PASSWORD are not set"; exit 1
 fi
-if [ -z "$BASE_DIR" ]; then
-  echo "BEGET_FTP_DIR must point at the mylinks.bar document root (например mylinks.bar/public_html)"; exit 1
-fi
 
 HOST="$(echo "$HOST" | sed -E 's#^[a-z]+://##; s#/.*$##; s/[[:space:]]//g')"
-TARGET="${BASE_DIR%/}/dp"
-
 echo "FTP host: $HOST"
-echo "Remote target: $TARGET  (внутри него будет только содержимое dp/)"
 
 sudo apt-get install -y -qq lftp > /dev/null
 
@@ -42,13 +36,31 @@ ftp() { # ftp <tls yes|no> <commands...>
 
 TLS=""
 for mode in yes no; do
-  if listing=$(FTP_TIMEOUT=60 ftp "$mode" "cls -1 ${BASE_DIR%/}" 2>&1); then TLS="$mode"; break; fi
+  if listing=$(FTP_TIMEOUT=60 ftp "$mode" "cls -1" 2>&1); then TLS="$mode"; break; fi
 done
 [ -n "$TLS" ] || { echo "Cannot log in to FTP"; exit 1; }
-echo "Logged in (TLS=$TLS). Содержимое корня сайта (не меняем его):"
-echo "$listing" | head -n 20
+echo "Logged in (TLS=$TLS). Корень FTP (не трогаем его содержимое):"
+echo "$listing" | head -n 40
 
-# Страховка: каталог dp/ мог остаться от ручных загрузок — показываем, что там.
+# Как и основной деплой: определяем документ-рут mylinks.bar, если секрет пуст.
+if [ -z "$BASE_DIR" ]; then
+  if echo "$listing" | grep -qx 'mylinks.bar/\?'; then
+    BASE_DIR="mylinks.bar/public_html"
+  elif echo "$listing" | grep -qx 'public_html/\?'; then
+    BASE_DIR="public_html"
+  elif echo "$listing" | grep -qx 'index.html'; then
+    BASE_DIR="."
+  else
+    echo "Не удалось определить каталог сайта автоматически. Задайте BEGET_FTP_DIR (например mylinks.bar/public_html)."
+    exit 1
+  fi
+fi
+
+TARGET="${BASE_DIR%/}/dp"
+echo "Документ-рут сайта: $BASE_DIR"
+echo "Цель выгрузки: $TARGET (пишем только сюда)"
+
+# Показываем, что уже лежит в dp/, до перезаписи.
 FTP_TIMEOUT=60 ftp "$TLS" "cls -1 ${TARGET}" 2>/dev/null | head -n 10 || echo "(каталог dp/ ещё не создан — создастся при загрузке)"
 
 echo "== Upload (только ${TARGET})"

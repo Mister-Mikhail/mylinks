@@ -29,8 +29,17 @@ ftp_list() { # ftp_list <path>
     "ftp://$HOST/${path}" 2>/dev/null
 }
 
+echo "== Диагностика окружения"
+echo "host_len=${#HOST} user_len=${#USER_NAME} pass_len=${#PASS} base_dir='${BASE_DIR}'"
+
 echo "== Корень FTP (только читаем)"
 ROOT_LISTING="$(ftp_list '')"
+if [ -z "$ROOT_LISTING" ]; then
+  echo "Список корня пуст — показываю ответ сервера:"
+  curl -sS -v --max-time 30 --user "$USER_NAME:$PASS" "ftp://$HOST/" 2>&1 | tail -n 30 || true
+  curl -sS -v -k --max-time 30 --user "$USER_NAME:$PASS" "ftp://$HOST/" 2>&1 | tail -n 30 || true
+  echo "Не удалось прочитать корень FTP"; exit 1
+fi
 echo "$ROOT_LISTING" | head -n 40 | awk '{print "   " $NF}'
 
 # Как и основной деплой: определяем документ-рут mylinks.bar, если секрет пуст.

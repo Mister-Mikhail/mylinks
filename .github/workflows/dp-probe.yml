@@ -1,7 +1,6 @@
-name: dp probe (диагностика FTP без раскрытия секретов)
+name: dp probe names (какие секреты вообще заведены)
 
-# Ничего не публикует: проверяет доступность FTP из секретов и пишет
-# отчёт в файл на ветке, чтобы его можно было прочитать без логов.
+# Печатает только длины значений по списку имён-кандидатов: значения не раскрываются.
 on:
   workflow_dispatch:
   push:
@@ -12,78 +11,54 @@ permissions:
   contents: write
 
 jobs:
-  probe:
+  names:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: true
-      - name: Probe FTP
+      - name: Inspect secret names
         env:
+          SPACEWEB_FTP_HOST: ${{ secrets.SPACEWEB_FTP_HOST }}
+          SPACEWEB_FTP_USER: ${{ secrets.SPACEWEB_FTP_USER }}
+          SPACEWEB_FTP_PASSWORD: ${{ secrets.SPACEWEB_FTP_PASSWORD }}
+          SPACEWEB_FTP_DIR: ${{ secrets.SPACEWEB_FTP_DIR }}
+          SWEB_FTP_HOST: ${{ secrets.SWEB_FTP_HOST }}
+          SWEB_FTP_USER: ${{ secrets.SWEB_FTP_USER }}
+          SWEB_FTP_PASSWORD: ${{ secrets.SWEB_FTP_PASSWORD }}
+          SWEB_FTP_DIR: ${{ secrets.SWEB_FTP_DIR }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.FTP_DIR }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          SPACEWEB_TOKEN: ${{ secrets.SPACEWEB_TOKEN }}
+          SPACEWEB_API_TOKEN: ${{ secrets.SPACEWEB_API_TOKEN }}
           BEGET_FTP_HOST: ${{ secrets.BEGET_FTP_HOST }}
           BEGET_FTP_USER: ${{ secrets.BEGET_FTP_USER }}
           BEGET_FTP_PASSWORD: ${{ secrets.BEGET_FTP_PASSWORD }}
           BEGET_FTP_DIR: ${{ secrets.BEGET_FTP_DIR }}
         run: |
           python3 - <<'PY'
-          import os, socket, ssl, ftplib, json
-
-          host = os.environ.get("BEGET_FTP_HOST", "").strip()
-          user = os.environ.get("BEGET_FTP_USER", "").strip()
-          pwd = os.environ.get("BEGET_FTP_PASSWORD", "")
-          base = os.environ.get("BEGET_FTP_DIR", "").strip()
-          host_clean = host.removeprefix("ftp://").removeprefix("ftps://").split("/")[0]
-
-          out = {
-              "secret_present": bool(host and user and pwd),
-              "host_len": len(host), "user_len": len(user), "pass_len": len(pwd),
-              "base_dir": base,
-              "host_has_scheme": host.startswith(("ftp://", "ftps://")),
-              "host_looks_like": ".".join(host_clean.split(".")[-2:]) if host_clean else "",
-              "tcp21": None, "auth": None, "prot": None,
-              "root": [], "cwd": None, "error": None,
-          }
-
-          try:
-              with socket.create_connection((host_clean, 21), timeout=12):
-                  out["tcp21"] = "open"
-          except Exception as e:
-              out["tcp21"] = f"{type(e).__name__}: {e}"
-              path = "dp/probe-result.json"
-              open(path, "w").write(json.dumps(out, ensure_ascii=False, indent=2))
-              raise SystemExit(0)
-
-          ftp = None
-          try:
-              ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=15)
-              ftp.connect(host_clean, 21)
-              ftp.auth()
-              out["auth"] = "tls-started"
-              ftp.login(user, pwd)
-              ftp.prot_p()
-              out["prot"] = "private"
-              out["root"] = sorted(ftp.nlst())[:25]
-              if base:
-                  try:
-                      ftp.cwd(base)
-                      out["cwd"] = "ok"
-                  except Exception as e:
-                      out["cwd"] = f"{type(e).__name__}: {e}"
-          except Exception as e:
-              out["error"] = f"{type(e).__name__}: {e}"
-          finally:
-              try:
-                  if ftp: ftp.quit()
-              except Exception:
-                  pass
-
-          open("dp/probe-result.json", "w").write(json.dumps(out, ensure_ascii=False, indent=2))
+          import os, json
+          names = ["SPACEWEB_FTP_HOST","SPACEWEB_FTP_USER","SPACEWEB_FTP_PASSWORD","SPACEWEB_FTP_DIR",
+                   "SWEB_FTP_HOST","SWEB_FTP_USER","SWEB_FTP_PASSWORD","SWEB_FTP_DIR",
+                   "FTP_HOST","FTP_USER","FTP_PASSWORD","FTP_DIR",
+                   "DEPLOY_HOST","DEPLOY_USER","DEPLOY_SSH_KEY",
+                   "VPS_HOST","VPS_SSH_KEY","SPACEWEB_TOKEN","SPACEWEB_API_TOKEN",
+                   "BEGET_FTP_HOST","BEGET_FTP_USER","BEGET_FTP_PASSWORD","BEGET_FTP_DIR"]
+          out = {n: len(os.environ.get(n, "")) for n in names}
+          out["_present"] = [n for n in names if len(os.environ.get(n, "")) > 0]
+          open("dp/probe-names.json","w").write(json.dumps(out, ensure_ascii=False, indent=2))
+          print(json.dumps(out["_present"], ensure_ascii=False))
           PY
       - name: Commit result
         run: |
           git config user.name "dp probe"
           git config user.email "dp-probe@users.noreply.github.com"
-          git add dp/probe-result.json
-          git commit -m "dp: результат диагностики FTP" || echo "ничего не изменилось"
+          git add dp/probe-names.json
+          git commit -m "dp: какие секреты заведены" || echo "нет изменений"
           git push

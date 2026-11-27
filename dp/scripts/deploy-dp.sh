@@ -16,7 +16,11 @@ fi
 HOST="$(echo "$HOST" | sed -E 's#^[a-z]+://##; s#/.*$##; s/[[:space:]]//g')"
 echo "FTP host: $HOST"
 
-sudo apt-get install -y -qq lftp > /dev/null
+if ! command -v lftp > /dev/null; then
+  echo "== install lftp"
+  sudo apt-get update -qq || true
+  sudo apt-get install -y -qq lftp > /dev/null
+fi
 
 ftp() { # ftp <tls yes|no> <commands...>
   local tls="$1"; shift
@@ -64,11 +68,10 @@ echo "Цель выгрузки: $TARGET (пишем только сюда)"
 FTP_TIMEOUT=60 ftp "$TLS" "cls -1 ${TARGET}" 2>/dev/null | head -n 10 || echo "(каталог dp/ ещё не создан — создастся при загрузке)"
 
 echo "== Upload (только ${TARGET})"
-FTP_TIMEOUT=900 ftp "$TLS" "
-  mkdir -p -f ${TARGET};
-  mirror -R --parallel=2 --no-perms --verbose=1 \
-    --exclude-glob README.md --exclude-glob DEPLOY.md --exclude-glob scripts \
-    ./dp/ ${TARGET}/"
+echo "mkdir -p ${TARGET}"
+FTP_TIMEOUT=120 ftp "$TLS" "mkdir -p ${TARGET}" || true
+echo "mirror ./dp/ -> ${TARGET}/"
+FTP_TIMEOUT=900 ftp "$TLS" "cd ${TARGET}; mirror -R --parallel=2 --no-perms --verbose=1 --exclude-glob README.md --exclude-glob DEPLOY.md --exclude-glob scripts ./dp/ ./"
 
 echo "== Проверка"
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$DP_URL" || true)

@@ -45,6 +45,41 @@ const lineIcon = (name, size = 17) => {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:${size}px;height:${size}px">${d}</svg>`
 }
 
+const faviconUrl = new Map()
+let faviconTimer = null
+
+function tryLoad (url) {
+  return new Promise(resolve => {
+    const img = new Image()
+    img.onload = () => resolve(img.naturalWidth >= 16 ? url : null)
+    img.onerror = () => resolve(null)
+    img.src = url
+  })
+}
+
+function probeFavicon (host) {
+  if (!host || host.length < 5 || !host.includes('.') || faviconUrl.has(host) || faviconTimer) return
+  clearTimeout(faviconTimer)
+  faviconTimer = setTimeout(async () => {
+    faviconTimer = null
+    const own = 'https://' + host + '/favicon.ico'
+    let found = await tryLoad(own)
+    if (!found) found = await tryLoad('https://icons.duckduckgo.com/ip3/' + host + '.ico')
+    faviconUrl.set(host, found)
+    if (found) paintPage()
+  }, 700)
+}
+
+function linkIcon (link, size = 17) {
+  if (!link) return lineIcon('link', size)
+  if (LINE_ICONS[link.icon]) return lineIcon(link.icon, size)
+  const host = hostOf(link.url)
+  const found = host ? faviconUrl.get(host) : null
+  if (found) return `<img class="favicon" src="${found}" width="${size}" height="${size}" alt="" loading="lazy">`
+  probeFavicon(host)
+  return lineIcon('link', size)
+}
+
 const FONTS = {
   manrope: { label: 'Manrope', family: "'ManropeLocal', Arial, sans-serif" },
   lora: { label: 'Lora', family: "'LoraLocal', Georgia, serif" },
@@ -251,7 +286,7 @@ function pageHTML () {
       </div>` : ''}
 
       ${accents.length ? `<div ${zone('accents', 'Акценты')} style="width:100%">
-        <div class="accents">${accents.map(l => `<button class="accent" data-link="${l.id}" data-flip="${l.id}" aria-label="${esc(l.label)}">${lineIcon(l.icon, 21)}</button>`).join('')}</div>
+        <div class="accents">${accents.map(l => `<button class="accent" data-link="${l.id}" data-flip="${l.id}" aria-label="${esc(l.label)}">${linkIcon(l, 21)}</button>`).join('')}</div>
       </div>` : ''}
 
       ${featured.length ? `<div style="width:100%;display:grid;gap:12px">
@@ -261,7 +296,7 @@ function pageHTML () {
       ${tiles.length ? `<div ${zone('tiles', 'Плитки')} style="width:100%">
         <div class="tiles" style="--tile-cols:${g.tileCols}">
           ${tiles.map(l => `<button class="tile" data-link="${l.id}" data-flip="${l.id}">
-            <span class="tile__icon">${lineIcon(l.icon, 16)}</span>
+            <span class="tile__icon">${linkIcon(l, 16)}</span>
             <span class="tile__label">${esc(l.label)}</span>
           </button>`).join('')}
         </div>
@@ -270,7 +305,7 @@ function pageHTML () {
       ${list.length ? `<div ${zone('list', 'Строки')} style="width:100%">
         <div class="list">
           ${list.map(l => `<button class="row" data-link="${l.id}" data-flip="${l.id}">
-            <span class="row__icon">${lineIcon(l.icon, 17)}</span>
+            <span class="row__icon">${linkIcon(l, 17)}</span>
             <span class="row__label">${esc(l.label)}</span>
             <span class="row__chev">${ICON.chev}</span>
           </button>`).join('')}
@@ -346,7 +381,7 @@ function miniPreview () {
   }
   if (s.type === 'link' && s.id) {
     const l = byId(s.id)
-    return `<span style="display:grid;place-items:center;color:var(--ink-2)">${lineIcon(l?.icon || 'link', 16)}</span>`
+    return `<span style="display:grid;place-items:center;color:var(--ink-2)">${linkIcon(l, 16)}</span>`
   }
   return `<span style="display:grid;place-items:center;color:var(--ink-2)">${ICON.grid}</span>`
 }
@@ -418,7 +453,7 @@ function linksPanel (mobile) {
     <div class="item-list">
       ${state.links.map(l => `<div class="item" data-flip="${l.id}" data-row="${l.id}">
         <span class="item__handle" data-drag="${l.id}">${ICON.grip}</span>
-        <span class="item__icon">${lineIcon(l.icon, 16)}</span>
+        <span class="item__icon">${linkIcon(l, 16)}</span>
         <button class="item__text" data-select="${l.id}" style="border:0;background:none;padding:0;color:inherit;text-align:left">
           <span class="item__label">${esc(l.label)}</span>
           <span class="item__sub">${typeLabel(l.type)}</span>
@@ -535,14 +570,47 @@ function keepVisible () {
 
 /* ── события ─────────────────────────────────────────────── */
 
+/* Панель не перерисовывается на каждый символ: иначе поле теряет фокус.
+   Холст обновляется сразу, элементы списка — точечно, превью — с задержкой. */
+let previewTimer = null
+
 document.addEventListener('input', e => {
   const el = e.target
   if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px' }
   if (!el.dataset.bind) return
   applyBind(el.dataset.bind, el.value)
   touch()
-  if (el.dataset.bind.startsWith('link.')) { paintPage(); paintPanel() }
-  else paintPage()
+
+  const m = /^link\.(label|url)\.(.+)$/.exec(el.dataset.bind)
+  if (m) {
+    const [, field, id] = m
+    paintPage()
+    const row = document.querySelector(`[data-row="${id}"]`)
+    if (row) {
+      if (field === 'label') {
+        const label = row.querySelector('.item__label')
+        if (label) label.textContent = el.value || 'Без подписи'
+      } else {
+        const icon = row.querySelector('.item__icon')
+        const link = byId(id)
+        if (icon && link) icon.innerHTML = linkIcon(link, 16)
+        const current = byId(id)
+        if (current && current.type === 'featured') {
+          clearTimeout(previewTimer)
+          previewTimer = setTimeout(async () => {
+            const image = await resolvePreview(current.url)
+            if (image) current.preview = image
+            const thumb = document.querySelector('.preview-thumb')
+            if (thumb) thumb.innerHTML = image ? `<img src="${image}" alt="">` : 'нет картинки'
+            paintPage()
+          }, 900)
+        }
+      }
+    }
+  } else {
+    paintPage()
+  }
+
   if (el.type === 'range') {
     const pct = ((el.value - el.min) / (el.max - el.min)) * 100
     el.style.setProperty('--fill', pct + '%')

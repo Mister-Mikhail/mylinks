@@ -1,4 +1,4 @@
-/* dp.mylinks.bar — прототип редактора, версия 3.
+﻿/* dp.mylinks.bar — прототип редактора, версия 3.
    Правила: холст вместо формы, инспектор вместо страницы настроек,
    мобильный бюджет 4 контрола, групповые стили, пружины вместо линейных анимаций. */
 
@@ -284,7 +284,8 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.2); }
   .rail, .inspector { display: none; }
   .canvas { padding: 10px 8px 16px; }
   .topbar { padding: 0 12px; gap: 10px; overflow: hidden; }
-  .topbar__path, .save-state, .viewswitch { display: none; }
+  .topbar__path, .viewswitch { display: none; }
+  .save-state { font-size: 0; width: 8px; overflow: hidden; }
   body { overflow-x: hidden; }
 
   .sheet-mount { width: 100%; max-width: 400px; border-radius: 18px; }

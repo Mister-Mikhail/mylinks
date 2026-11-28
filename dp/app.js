@@ -176,7 +176,6 @@ function pageHTML () {
 
       <div ${zone('avatar', 'Аватар')}>
         <div class="avatar-wrap" data-avatar>${avatarHTML()}</div>
-        <div class="avatar-hint">Размер — колесом или щипком · кадр — перетаскиванием</div>
       </div>
 
       <div ${zone('profile', 'Имя и текст')} style="width:100%">
@@ -329,7 +328,7 @@ function profilePanel (mobile = false) {
     <div class="field"><label>Имя</label><input class="input" data-bind="name" value="${esc(p.name)}" maxlength="30"></div>
     <div class="field"><label>Адрес</label><input class="input" data-bind="handle" value="${esc(p.handle)}" maxlength="30" spellcheck="false"></div>
     ${mobile ? '' : `<div class="field"><label>О себе</label><input class="input" data-bind="bio" value="${esc(p.bio)}" maxlength="160"></div>`}
-    <div class="hint">${ICON.info}<span>Изменения сохраняются сами. Отменить — ⌘Z / Ctrl+Z.</span></div>
+    <div class="hint">${ICON.info}<span>Изменения сохраняются автоматически — кнопка «Сохранить» не нужна.</span></div>
     ${mobile ? '' : '<button class="btn" data-act="open-text" style="width:100%;justify-content:center">Текст и цвет</button>'}
   `
 }

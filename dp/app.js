@@ -84,8 +84,22 @@ const state = {
 }
 
 const PHOTO = 'data:image/svg+xml;utf8,' + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a6c94"/><stop offset="1" stop-color="#141d29"/></linearGradient></defs><rect width="260" height="260" fill="url(#g)"/><circle cx="130" cy="102" r="44" fill="#c7d8ea" opacity=".55"/><path d="M42 260c0-56 40-94 88-94s88 38 88 94z" fill="#c7d8ea" opacity=".45"/></svg>`
-)
+  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#42607f"/><stop offset="1" stop-color="#131b25"/>
+      </linearGradient>
+      <radialGradient id="glow" cx="50%" cy="35%" r="60%">
+        <stop offset="0" stop-color="#cfe0f2" stop-opacity=".55"/>
+        <stop offset="1" stop-color="#cfe0f2" stop-opacity="0"/>
+      </radialGradient>
+      <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+    </defs>
+    <rect width="400" height="400" fill="url(#bg)"/>
+    <circle cx="200" cy="150" r="92" fill="#cfe0f2" opacity=".5" filter="url(#soft)"/>
+    <ellipse cx="200" cy="352" rx="150" ry="110" fill="#cfe0f2" opacity=".38" filter="url(#soft)"/>
+    <rect width="400" height="400" fill="url(#glow)"/>
+  </svg>`)
 
 function hostOf (url) {
   try {

@@ -229,7 +229,7 @@ function pageHTML () {
   return `<div class="page" id="page" style="--profile-font:${font.family};--align:${g.align};--card-radius:${g.radius}px">
     <div class="page__inner">
 
-      <div ${zone('avatar', 'Аватар')}>
+      <div ${zone('avatar', 'Аватар')} style="margin-inline:${-Math.max(0, Math.round((p.avatar.size - innerWidth()) / 2))}px">
         <div class="avatar-wrap" data-avatar>
           <div class="avatar" style="--avatar-size:${p.avatar.size}px;--avatar-radius:${p.avatar.radius}%;--photo:url('${PHOTO}');--pan-x:${p.avatar.panX}%;--pan-y:${p.avatar.panY}%">
             <span class="avatar__photo"></span>
@@ -403,10 +403,14 @@ function avatarPanel () {
   `
 }
 
-function maxAvatar () {
+function innerWidth () {
   const inner = document.querySelector('.page__inner')
-  if (!inner) return 320
-  return Math.max(120, Math.round(inner.clientWidth))
+  return inner ? inner.clientWidth : 344
+}
+
+function maxAvatar () {
+  const page = document.querySelector('.page')
+  return Math.max(120, Math.min(480, Math.round(page ? page.clientWidth : 400)))
 }
 
 function linksPanel (mobile) {

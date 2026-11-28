@@ -93,6 +93,7 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; display: block; }
   min-height: 620px;
   max-height: 680px;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 46px 28px 40px;
   background: var(--page-bg);
   scrollbar-width: none;
